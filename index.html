@@ -1,12 +1,135 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Checklist Água Adicionada de Sais - RDC 182/2017</title>
-</head>
-<body>
-  <div id="root">Checklist carregado. (Versão build estático)</div>
-  <script src="bundle.js"></script>
-</body>
-</html>
+import React, { useState, useEffect } from "react";
+import jsPDF from "jspdf";
+import "jspdf-autotable";
+
+export default function WaterSaltChecklist() {
+  const [client, setClient] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [items, setItems] = useState(() => {
+    const base = [
+      { id: 1, section: "Água e Tratamento", text: "Água de alimentação atende Portaria de potabilidade (Portaria 2914/2011)", status: "nao-avaliado", note: "" },
+      { id: 2, section: "Água e Tratamento", text: "Ausência de Escherichia coli em 100 mL (controle microbiológico)", status: "nao-avaliado", note: "" },
+      { id: 3, section: "Composição Química", text: "Concentração de sais conforme RDC aplicável (ex.: RDC 274/2005 e alterações)", status: "nao-avaliado", note: "" },
+      { id: 4, section: "Insumos e Fornecedores", text: "Sais de grau alimentício com especificação e origem declarada", status: "nao-avaliado", note: "" },
+      { id: 5, section: "Boas Práticas de Fabricação", text: "Higienização de equipamentos e embalagens documentada", status: "nao-avaliado", note: "" },
+      { id: 6, section: "Rotulagem e Informação", text: "Rótulo em conformidade (identificação do produto, ingredientes, lote, validade)", status: "nao-avaliado", note: "" },
+      { id: 7, section: "Controle de Qualidade", text: "Planos de amostragem e laudos laboratoriais atualizados", status: "nao-avaliado", note: "" },
+      { id: 8, section: "Documentação e Responsabilidade Técnica", text: "Registro do responsável técnico e documentos de autorização/registro", status: "nao-avaliado", note: "" },
+      { id: 9, section: "Rastreabilidade", text: "Controle de lote, data e distribuição para recall se necessário", status: "nao-avaliado", note: "" },
+      { id: 10, section: "Treinamento", text: "Equipe treinada em boas práticas e higiene", status: "nao-avaliado", note: "" }
+    ];
+    return JSON.parse(window.localStorage.getItem("was_items_v1")) || base;
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem("was_items_v1", JSON.stringify(items));
+  }, [items]);
+
+  function updateStatus(id, status) {
+    setItems(items.map(it => it.id === id ? { ...it, status } : it));
+  }
+
+  function updateNote(id, note) {
+    setItems(items.map(it => it.id === id ? { ...it, note } : it));
+  }
+
+  function addCustomItem() {
+    const newId = Math.max(0, ...items.map(i => i.id)) + 1;
+    setItems([...items, { id: newId, section: "Personalizado", text: "Nova verificação", status: "nao-avaliado", note: "" }]);
+  }
+
+  function exportCSV() {
+    const header = ["Cliente","Data","Seção","Item","Status","Observação"];
+    const rows = items.map(i => [client, date, i.section, i.text, i.status, (i.note||"")]);
+    const csv = [header, ...rows].map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `checklist_agua_sais_${client || 'cliente'}_${date}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportPDF() {
+    const doc = new jsPDF();
+    doc.setFontSize(14);
+    doc.text("Checklist de Conformidade — Água Adicionada de Sais (RDC 182/2017)", 14, 20);
+    doc.setFontSize(11);
+    doc.text(`Cliente: ${client || '-'} | Data: ${date}`, 14, 28);
+
+    const tableData = items.map(i => [i.section, i.text, i.status, i.note || ""]);
+    doc.autoTable({
+      head: [["Seção", "Item", "Status", "Observação"]],
+      body: tableData,
+      startY: 35,
+      styles: { fontSize: 8, cellWidth: 'wrap' },
+      headStyles: { fillColor: [54, 69, 79] }
+    });
+
+    doc.save(`checklist_agua_sais_${client || 'cliente'}_${date}.pdf`);
+  }
+
+  function resetChecklist() {
+    if (!confirm("Confirmar redefinição do checklist para os valores padrão?")) return;
+    window.localStorage.removeItem("was_items_v1");
+    window.location.reload();
+  }
+
+  const sections = [...new Set(items.map(i => i.section))];
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto">
+      <header className="mb-6">
+        <h1 className="text-2xl font-bold">Checklist de Conformidade — Água Adicionada de Sais (RDC 182/2017)</h1>
+        <p className="text-sm text-gray-600 mt-1">Use este formulário para avaliar centros de envase/indústrias segundo os requisitos de Boas Práticas.</p>
+      </header>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <input className="p-2 border rounded" placeholder="Nome do cliente" value={client} onChange={e=>setClient(e.target.value)} />
+        <input className="p-2 border rounded" type="date" value={date} onChange={e=>setDate(e.target.value)} />
+        <div className="flex gap-2 flex-wrap">
+          <button className="px-3 py-2 bg-slate-700 text-white rounded" onClick={exportCSV}>Exportar CSV</button>
+          <button className="px-3 py-2 bg-blue-700 text-white rounded" onClick={exportPDF}>Exportar PDF</button>
+          <button className="px-3 py-2 bg-red-600 text-white rounded" onClick={resetChecklist}>Redefinir</button>
+        </div>
+      </div>
+
+      <main className="space-y-6">
+        {sections.map(section => (
+          <section key={section} className="bg-white shadow rounded p-4">
+            <h2 className="font-semibold mb-3">{section}</h2>
+            <div className="space-y-3">
+              {items.filter(i=>i.section===section).map(it => (
+                <div key={it.id} className="flex flex-col md:flex-row md:items-center gap-3 border-b pb-3">
+                  <div className="flex-1">
+                    <div className="font-medium">{it.text}</div>
+                    <div className="text-xs text-gray-500">Observação: {it.note || '—'}</div>
+                  </div>
+                  <div className="flex gap-2 items-center">
+                    <select value={it.status} onChange={e=>updateStatus(it.id, e.target.value)} className="p-2 border rounded">
+                      <option value="nao-avaliado">Não avaliado</option>
+                      <option value="conforme">Conforme</option>
+                      <option value="nao-conforme">Não conforme</option>
+                      <option value="nao-aplicavel">N/A</option>
+                    </select>
+                    <input placeholder="Nota/observação" value={it.note} onChange={e=>updateNote(it.id, e.target.value)} className="p-2 border rounded" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        <div className="flex gap-2">
+          <button className="px-3 py-2 bg-green-600 text-white rounded" onClick={addCustomItem}>Adicionar item</button>
+        </div>
+
+        <footer className="text-xs text-gray-600 mt-6">
+          <div>Modelo de checklist baseado na RDC 182/2017 (ANVISA). Este aplicativo salva no armazenamento local do navegador e exporta resultados em CSV ou PDF para registro.</div>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
